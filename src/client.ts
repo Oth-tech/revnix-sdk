@@ -140,6 +140,7 @@ interface SignedEntitlements {
   signedAt: string;
   signature: string;
   fetchedAt: number;
+  etag?: string;
 }
 
 const bytesOf = (text: string) => Uint8Array.from(utf8Bytes(text));
@@ -788,21 +789,39 @@ export class RevnixClient {
     customerId: string,
     timeoutMs?: number
   ): Promise<CustomerEntitlements> {
-    const { text, headers } = await this.send(
+    const stored = (await this.readEntitlementsMap())[customerId];
+    const etag =
+      typeof stored?.etag === "string" &&
+        this.verifyEntitlements(customerId, stored)
+        ? stored.etag
+        : undefined;
+    const { text, headers, status } = await this.send(
       "GET",
       `/v1/customers/${encodeURIComponent(customerId)}/entitlements`,
       undefined,
-      undefined,
+      etag ? { "If-None-Match": etag } : undefined,
       timeoutMs
     );
+    const notModified = status === 304 && etag !== undefined;
+    const headerEtag = headers.get("ETag");
+    const entryEtag = notModified
+      ? etag
+      : headerEtag && /^(W\/)?"[0-9a-f]{32}"$/.test(headerEtag)
+        ? headerEtag
+        : undefined;
     const entry: SignedEntitlements = {
-      body: text,
+      body: notModified ? (stored?.body ?? "") : text,
       signedAt: headers.get("Revnix-Signed-At") ?? "",
       signature: headers.get("Revnix-Signature") ?? "",
       fetchedAt: Date.now(),
+      ...(entryEtag ? { etag: entryEtag } : {}),
     };
     const verified = this.verifyEntitlements(customerId, entry);
     if (!verified) {
+      if (notModified && stored) {
+        const { etag: _dropped, ...rest } = stored;
+        await this.writeEntitlementsCache(customerId, rest as SignedEntitlements);
+      }
       throw new RevnixError(
         0,
         "Revnix: entitlements response has a missing or invalid signature"
@@ -2437,7 +2456,12 @@ export class RevnixClient {
     body?: unknown,
     extraHeaders?: Record<string, string>,
     timeoutMs = this.requestTimeoutMs
-  ): Promise<{ parsed: unknown; text: string; headers: Headers }> {
+  ): Promise<{
+    parsed: unknown;
+    text: string;
+    headers: Headers;
+    status: number;
+  }> {
     // C7: abort the request after requestTimeoutMs so a slow or dead backend
     // can't hang the app. AbortController is guarded for very old runtimes.
     const controller =
@@ -2500,13 +2524,15 @@ export class RevnixClient {
     // `undefined as T` — registerPurchase then threw a TypeError AFTER the
     // server had already recorded the purchase. Fail as a typed, retryable
     // error instead (a proxy/captive portal mangling the body is transient).
+    const notModified =
+      res.status === 304 && extraHeaders?.["If-None-Match"] !== undefined;
     if (res.ok && parsed === undefined) {
       throw new RevnixError(
         0,
         `Revnix: server returned a non-JSON response for ${path}`
       );
     }
-    if (!res.ok) {
+    if (!res.ok && !notModified) {
       const message =
         (parsed as { error?: string } | undefined)?.error ??
         `Revnix request failed (${res.status})`;
@@ -2527,6 +2553,6 @@ export class RevnixClient {
       }
       throw new RevnixError(res.status, message);
     }
-    return { parsed, text, headers: res.headers };
+    return { parsed, text, headers: res.headers, status: res.status };
   }
 }
