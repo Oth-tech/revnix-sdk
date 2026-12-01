@@ -22,14 +22,20 @@ const CONFIG = {
 const sha256Hex = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
-function signedResponse(body: unknown, customerId: string): Response {
+function signedResponse(
+  body: unknown,
+  customerId: string,
+  init: { status?: number; etag?: string; empty?: boolean } = {}
+): Response {
   const text = JSON.stringify(body);
   const signedAt = String(Date.now());
   const message = `${signedAt}.${sha256Hex(CONFIG.apiKey)}.${sha256Hex(customerId)}.${text}`;
-  return new Response(text, {
+  return new Response(init.empty ? null : text, {
+    status: init.status ?? 200,
     headers: {
       "Revnix-Signed-At": signedAt,
       "Revnix-Signature": sign("sha256", Buffer.from(message), SIGNER.privateKey).toString("base64"),
+      ...(init.etag ? { ETag: init.etag } : {}),
     },
   });
 }
@@ -323,6 +329,174 @@ describe("reads", () => {
       "https://demo.convex.site/v1/customers/user%209/entitlements"
     );
     expect(await client.isEntitled("pro")).toBe(true);
+  });
+
+  describe("entitlements ETag", () => {
+    const body = {
+      customerId: "u1",
+      cursor: 1,
+      entitlements: [{ entitlementId: "pro", isActive: true, sources: [] }],
+    };
+    const ETAG = '"0123456789abcdef0123456789abcdef"';
+    const notModified = (init: { bad?: boolean; bare?: boolean } = {}) => {
+      const res = signedResponse(init.bad ? { other: 1 } : body, "u1", {
+        status: 304,
+        etag: ETAG,
+        empty: true,
+      });
+      return init.bare
+        ? new Response(null, { status: 304, headers: { ETag: ETAG } })
+        : res;
+    };
+    const make = (fetchImpl: FetchMock, storage = memoryStorage()) =>
+      new RevnixClient({
+        ...CONFIG,
+        storage,
+        fetch: fetchImpl,
+        customerId: "u1",
+        entitlementsTtlMs: 0,
+        reportInstalls: false,
+      });
+    const ifNoneMatch = (fetchImpl: FetchMock, n: number) =>
+      (fetchImpl.mock.calls[n]?.[1]?.headers as Record<string, string>)[
+        "If-None-Match"
+      ];
+
+    test("a stored ETag is sent as If-None-Match on the next fetch", async () => {
+      const fetchImpl = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: ETAG }))
+        .mockResolvedValueOnce(notModified());
+      const client = make(fetchImpl);
+      await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 0)).toBeUndefined();
+      await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 1)).toBe(ETAG);
+    });
+
+    test("a 304 with a valid fresh signature serves the stored body as fresh", async () => {
+      const storage = memoryStorage();
+      const fresh = notModified();
+      const fetchImpl = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: ETAG }))
+        .mockResolvedValueOnce(fresh)
+        .mockResolvedValueOnce(notModified());
+      const client = make(fetchImpl, storage);
+      const first = await client.getEntitlements();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = await client.getEntitlements();
+      expect(second.stale).toBe(false);
+      expect(second.entitlements[0]?.entitlementId).toBe("pro");
+      expect(second.fetchedAt).toBeGreaterThan(first.fetchedAt ?? 0);
+      const record = JSON.parse(
+        (await storage.getItem("revnix.entitlements")) ?? "{}"
+      ).u1;
+      expect(record.signedAt).toBe(fresh.headers.get("Revnix-Signed-At"));
+      expect(record.signature).toBe(fresh.headers.get("Revnix-Signature"));
+      expect(record.etag).toBe(ETAG);
+      await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 2)).toBe(ETAG);
+    });
+
+    test.each([
+      ["bad signature", { bad: true }],
+      ["missing signature", { bare: true }],
+    ])("a 304 with a %s fails like a badly signed 200 and drops the etag", async (_n, init) => {
+      const fetchImpl = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: ETAG }))
+        .mockResolvedValueOnce(notModified(init))
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: ETAG }));
+      const client = make(fetchImpl);
+      await client.getEntitlements();
+      const second = await client.getEntitlements();
+      expect(second.stale).toBe(true);
+      const third = await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 2)).toBeUndefined();
+      expect(third.stale).toBe(false);
+    });
+
+    test.each(["abc", '"ABCDEF"', '"0123456789abcdef"'])(
+      "a malformed ETag %j is not stored",
+      async (bad) => {
+        const fetchImpl = jest
+          .fn<typeof fetch>()
+          .mockResolvedValueOnce(signedResponse(body, "u1", { etag: bad }))
+          .mockResolvedValueOnce(signedResponse(body, "u1"));
+        const client = make(fetchImpl);
+        await client.getEntitlements();
+        await client.getEntitlements();
+        expect(ifNoneMatch(fetchImpl, 1)).toBeUndefined();
+      }
+    );
+
+    test("a weak W/ ETag is stored and sent back as received", async () => {
+      const WEAK = `W/${ETAG}`;
+      const fetchImpl = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: WEAK }))
+        .mockResolvedValueOnce(notModified());
+      const client = make(fetchImpl);
+      await client.getEntitlements();
+      await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 1)).toBe(WEAK);
+    });
+
+    test("a later 200 with a new ETag replaces the stored tag", async () => {
+      const NEXT = '"fedcba9876543210fedcba9876543210"';
+      const fetchImpl = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: ETAG }))
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: NEXT }))
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: NEXT }));
+      const client = make(fetchImpl);
+      await client.getEntitlements();
+      await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 1)).toBe(ETAG);
+      await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 2)).toBe(NEXT);
+    });
+
+    test("a tampered stored body sends no If-None-Match and a 200 repairs it", async () => {
+      const storage = memoryStorage();
+      const fetchImpl = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: ETAG }))
+        .mockResolvedValueOnce(signedResponse(body, "u1", { etag: ETAG }))
+        .mockResolvedValueOnce(notModified());
+      const client = make(fetchImpl, storage);
+      await client.getEntitlements();
+      const map = JSON.parse((await storage.getItem("revnix.entitlements")) ?? "{}");
+      map.u1.body = map.u1.body.replace("pro", "max");
+      await storage.setItem("revnix.entitlements", JSON.stringify(map));
+      await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 1)).toBeUndefined();
+      const repaired = await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 2)).toBe(ETAG);
+      expect(repaired.stale).toBe(false);
+    });
+
+    test("a 304 on a request without If-None-Match still throws", async () => {
+      const fetchImpl = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 304 }));
+      const client = make(fetchImpl);
+      await expect(
+        client.resolvePlacement("paywall_main")
+      ).rejects.toMatchObject({ status: 304 });
+    });
+
+    test("a stored record without an etag sends no If-None-Match", async () => {
+      const fetchImpl = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(signedResponse(body, "u1"))
+        .mockResolvedValueOnce(signedResponse(body, "u1"));
+      const client = make(fetchImpl);
+      await client.getEntitlements();
+      await client.getEntitlements();
+      expect(ifNoneMatch(fetchImpl, 1)).toBeUndefined();
+    });
   });
 
   test("resolvePlacement hits the placements endpoint", async () => {
