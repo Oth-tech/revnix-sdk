@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.2 (2026-12-01)
+
 ### Changed
 
 - Entitlement reads send `If-None-Match`; when nothing changed the server answers with a signed 304 and no body, and the stored copy is reused.
