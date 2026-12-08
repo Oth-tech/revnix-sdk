@@ -107,8 +107,8 @@ Your API key and deployment URL are in the dashboard under Settings. See [API ke
 - Consumables on Google Play: list their ids in `consumableProductIds` so they are consumed after Revnix records the purchase and can be bought again.
 - Renewals, purchases on other devices and Ask to Buy approvals arrive on their own and are registered automatically.
 - Entitlements and placements are cached on device, so paid users stay unlocked offline. Entitlements are signed by the server and verified on device, both live and from the cache; an unsigned or altered response is rejected and the last verified cache is served instead.
-- Failed registrations are retried automatically when the app comes back online.
-- Identify users across devices with `identify()`; purchases follow the customer, not the install. See [Identify users](https://www.revnix.io/docs/react-native/identify-users).
+- Failed registrations are retried automatically on the next launch, or when you call `retryPendingPurchases()`.
+- Identify users across devices by calling `identify()` from your backend with a secret key; purchases follow the customer, not the install. See [Identify users](https://www.revnix.io/docs/react-native/identify-users).
 - Typed errors for blocked purchases and account transfers. See [Errors and transfers](https://www.revnix.io/docs/react-native/errors-and-transfers).
 - Already using `react-native-iap` or another store library? Keep it and call `registerPurchase()` instead. See [Make purchases](https://www.revnix.io/docs/react-native/make-purchases).
 
@@ -160,7 +160,7 @@ Revnix.configure({
 });
 ```
 
-It runs once per customer, waits at most 10 seconds and never blocks the report. Needs App Attest on iOS or Google Play services on Android; simulators and emulators send no evidence.
+It runs once per customer and delays the install report until the evidence arrives (at most 10 seconds), but never prevents it. Needs App Attest on iOS or Google Play services on Android; simulators and emulators send no evidence.
 
 ## Real-time analytics for your React Native app
 
