@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 2.3.6 (2026-12-14)
+
+No SDK changes. Forced release 7d64a1a; the package contents are identical to 2.3.5.
+
 ## 2.3.5 (2026-12-12)
 
 No SDK changes. Forced release b9a9992; the package contents are identical to 2.3.4.
