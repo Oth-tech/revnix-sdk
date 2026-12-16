@@ -105,6 +105,7 @@ Your API key and deployment URL are in the dashboard under Settings. See [API ke
 
 - `purchase(productId)` runs the whole flow: store sheet, server-side receipt validation, entitlement, transaction finish. `restore()` brings purchases back on a new device.
 - Consumables on Google Play: list their ids in `consumableProductIds` so they are consumed after Revnix records the purchase and can be bought again.
+- On the web, `checkout(productId, { successUrl, cancelUrl })` returns a Stripe Checkout URL for the customer. It works from the browser, because CORS is allowed for this route. Redirect with `window.location.assign(url)`.
 - Renewals, purchases on other devices and Ask to Buy approvals arrive on their own and are registered automatically.
 - Entitlements and placements are cached on device, so paid users stay unlocked offline. Entitlements are signed by the server and verified on device, both live and from the cache; an unsigned or altered response is rejected and the last verified cache is served instead.
 - Failed registrations are retried automatically on the next launch, or when you call `retryPendingPurchases()`.
@@ -175,7 +176,7 @@ It runs once per customer and delays the install report until the evidence arriv
 
 - **React Native** 0.72 or later, New Architecture and legacy architecture alike. iOS 15.1 or later (StoreKit 2), Android with Google Play Billing 8.
 - **Expo**: supported with a development build. Expo Go cannot load the store module.
-- **React and Next.js**: the same package powers web apps; the store module is mobile only, web registers purchases from your server. In a browser pass `fetch: (input, init) => fetch(input, init)` to `configure`, and note the `/v1` API does not answer CORS preflight today, so route calls through your own backend (set `baseUrl` to your proxy) or gate server-side over REST. See [React](https://www.revnix.io/docs/react).
+- **React and Next.js**: the same package powers web apps; the store module is mobile only, web registers purchases from your server. In a browser pass `fetch: (input, init) => fetch(input, init)` to `configure`, and note the `/v1` API does not answer CORS preflight today, except `checkout()`'s route, so route the other calls through your own backend (set `baseUrl` to your proxy) or gate server-side over REST. See [React](https://www.revnix.io/docs/react).
 - **Other platforms**: Revnix also ships SDKs for [iOS](https://www.revnix.io/docs/ios), [Android](https://www.revnix.io/docs/android), [Flutter](https://www.revnix.io/docs/flutter), [Capacitor](https://www.revnix.io/docs/capacitor) and [Unity](https://www.revnix.io/docs/unity).
 - Ships CommonJS and ESM builds, tree-shakeable, with full TypeScript types.
 

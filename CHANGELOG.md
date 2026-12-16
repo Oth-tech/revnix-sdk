@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `client.checkout(productId, { successUrl, cancelUrl })` starts a Stripe web checkout and returns the Stripe URL. Your app sends the customer there. Browsers can call it directly, because the server now answers CORS for this one route.
+
 ## 2.3.6 (2026-12-14)
 
 No SDK changes. Forced release 7d64a1a; the package contents are identical to 2.3.5.

@@ -632,6 +632,27 @@ export class RevnixClient {
     return this.registerStoreTransaction(store, tx, opts);
   }
 
+  /** Starts a Stripe web checkout for `productId` and resolves the Stripe
+   *  URL. Send the customer there yourself; the SDK never touches `window`.
+   *  The product needs a Stripe price whose lookup key is the product id. */
+  async checkout(
+    productId: string,
+    options: { successUrl: string; cancelUrl: string }
+  ): Promise<string> {
+    if (!productId) throw new Error("Revnix: checkout() needs a productId");
+    if (!options?.successUrl || !options?.cancelUrl) {
+      throw new Error("Revnix: checkout() needs successUrl and cancelUrl");
+    }
+    const customerId = await this.customerIdPromise;
+    const { url } = await this.request<{ url: string }>("POST", "/v1/checkout", {
+      customerId,
+      productId,
+      successUrl: options.successUrl,
+      cancelUrl: options.cancelUrl,
+    });
+    return url;
+  }
+
   /** Re-registers every purchase the store still holds for this device and
    *  resolves how many registered. Per-purchase failures go to onDiagnostic. */
   async restore(): Promise<number> {

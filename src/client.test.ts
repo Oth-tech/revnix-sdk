@@ -1510,3 +1510,73 @@ describe("REV-204 hygiene", () => {
     expect(id).toMatch(/^rvx_anon_/);
   });
 });
+
+describe("checkout", () => {
+  const make = (fetchImpl: FetchMock, apiKey = "rvx_pk_test_abc") =>
+    new RevnixClient({
+      ...CONFIG,
+      apiKey,
+      storage: memoryStorage(),
+      fetch: fetchImpl,
+      reportInstalls: false,
+    });
+  const urls = { successUrl: "https://a.test/ok", cancelUrl: "https://a.test/no" };
+
+  test("posts to /v1/checkout and returns the url", async () => {
+    const fetchImpl = mockFetch({ body: { url: "https://checkout.stripe.com/c/1" } });
+    const client = make(fetchImpl);
+    const customerId = await client.getCustomerId();
+    expect(await client.checkout("pro.monthly", urls)).toBe(
+      "https://checkout.stripe.com/c/1"
+    );
+    const call = lastCall(fetchImpl);
+    expect(call.url).toBe("https://demo.convex.site/v1/checkout");
+    expect(call.method).toBe("POST");
+    expect(call.headers.Authorization).toBe("Bearer rvx_pk_test_abc");
+    expect(call.body).toEqual({ customerId, productId: "pro.monthly", ...urls });
+  });
+
+  test("an error answer becomes a RevnixError", async () => {
+    const fetchImpl = mockFetch({
+      status: 409,
+      body: { error: "Stripe is not connected." },
+    });
+    const err = await make(fetchImpl).checkout("pro.monthly", urls).catch((e) => e);
+    expect(err).toBeInstanceOf(RevnixError);
+    expect(err.status).toBe(409);
+    expect(err.message).toContain("Stripe is not connected.");
+  });
+
+  test("a missing productId fails before any request", async () => {
+    const fetchImpl = mockFetch();
+    await expect(make(fetchImpl).checkout("", urls)).rejects.toThrow(/productId/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test("a missing successUrl or cancelUrl fails before any request", async () => {
+    const fetchImpl = mockFetch();
+    const client = make(fetchImpl);
+    await expect(
+      client.checkout("pro.monthly", { cancelUrl: urls.cancelUrl } as never)
+    ).rejects.toThrow(/successUrl and cancelUrl/);
+    await expect(
+      client.checkout("pro.monthly", { successUrl: urls.successUrl } as never)
+    ).rejects.toThrow(/successUrl and cancelUrl/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test("after identify the request carries the identified customer id", async () => {
+    const fetchImpl = mockFetch(
+      { body: { canonicalId: "user-1", merged: true } },
+      { body: { url: "https://checkout.stripe.com/c/2" } }
+    );
+    const client = make(fetchImpl, "rvx_sk_test_abc");
+    await client.identify("user-1");
+    await client.checkout("pro.monthly", urls);
+    expect(lastCall(fetchImpl).body).toEqual({
+      customerId: "user-1",
+      productId: "pro.monthly",
+      ...urls,
+    });
+  });
+});
