@@ -17,7 +17,7 @@ Revnix client SDK for React Native, Expo (dev build), React and Next.js. Talks t
 - `tsconfig.json` → CJS + `.d.ts` into `dist/`; `tsconfig.esm.json` → ESM (no decls) into `dist/esm/` and writes `dist/esm/package.json` `{type: module}`. Tests excluded from both.
 - Source imports use explicit `.js` extensions (ESM); `jest.config.mjs` maps them back to `.ts`.
 - Jest 29 + ts-jest, node env, `testMatch: src/**/*.test.ts` (no `.tsx` tests). Tests sit next to source. Dev versions: react 19.1, react-native 0.81.
-- Android (`android/`): Kotlin RN module `com.revnix.reactnative.RevnixStoreModule` + `RevnixStorePackage`; Play Billing 8.3.0, Play Integrity 1.6.0, ads-identifier (compileOnly); JVM 17, compileSdk 35, minSdk 24.
+- Android (`android/`): Kotlin RN module `com.revnix.reactnative.RevnixStoreModule` + `RevnixStorePackage`; Play Billing 9.1.0, Play Integrity 1.6.0, ads-identifier (compileOnly); JVM 17, compileSdk 36 (default, app overrides), minSdk 24.
 - iOS (`ios/`): `RevnixStore.swift` + `RevnixStore.m` (RCT_EXTERN bridge); StoreKit 2, DeviceCheck / App Attest. Old-architecture `NativeModules` / `NativeEventEmitter` (event `revnixStoreTransaction`), not a TurboModule. Native methods: `purchase`, `restore`, `finish(id, consume)`, `deviceIntegrity`, `advertisingId` (Android only).
 
 ## Layout
