@@ -7,7 +7,7 @@ def safeExtGet(prop, fallback) {
 
 android {
   namespace "com.revnix.reactnative"
-  compileSdkVersion safeExtGet("compileSdkVersion", 35)
+  compileSdkVersion safeExtGet("compileSdkVersion", 36)
 
   defaultConfig {
     minSdkVersion safeExtGet("minSdkVersion", 24)
@@ -31,7 +31,7 @@ repositories {
 
 dependencies {
   implementation "com.facebook.react:react-native:+"
-  implementation "com.android.billingclient:billing:8.3.0"
+  implementation "com.android.billingclient:billing:9.1.0"
   implementation "com.google.android.play:integrity:1.6.0"
   compileOnly "com.google.android.gms:play-services-ads-identifier:18.2.0"
 }
