@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 2.3.9 (2026-12-19)
+
+No SDK changes. Forced release 4d5a3a8; the package contents are identical to 2.3.8.
+
 ## 2.3.8 (2026-12-18)
 
 ### Changed
