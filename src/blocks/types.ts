@@ -139,12 +139,17 @@ export type BlockVisibility = "selected" | "unselected";
  *  screens and only appear inside `screens`. */
 export type BlockAction = "close" | "next" | "back";
 
+/** Where `next` goes: an intro screen index into `screens`, or the paywall.
+ *  Omitted or invalid means the next screen in order. */
+export type BlockGoto = number | "paywall";
+
 export interface TextBlock {
   id: string;
   type: "text";
   text: string;
   /** What tapping this block does. See BlockAction. */
   action?: BlockAction;
+  goto?: BlockGoto;
   style?: BlockStyle;
   /** REV-262: merged over `style`, field by field, while the block sits in a
    *  selected plan card (a pinned or repeated card whose package is the
@@ -163,6 +168,7 @@ export interface ImageBlock {
   placeholder?: string;
   /** What tapping this block does. See BlockAction. */
   action?: BlockAction;
+  goto?: BlockGoto;
   style?: BlockStyle;
   /** REV-262: merged over `style`, field by field, while the block sits in a
    *  selected plan card (a pinned or repeated card whose package is the
@@ -212,6 +218,7 @@ export interface ButtonBlock {
    *  into onboarding navigation, instead of the purchase CTA, which is what a
    *  button means by default. */
   action?: BlockAction;
+  goto?: BlockGoto;
   style?: BlockStyle;
   /** REV-262: merged over `style`, field by field, while the block sits in a
    *  selected plan card (a pinned or repeated card whose package is the
@@ -422,10 +429,20 @@ export function onboardingScreen(
 export function stepScreen(
   doc: PaywallBlockDoc,
   index: number,
-  action: BlockAction | undefined
+  action: BlockAction | undefined,
+  goto?: unknown,
+  history: readonly number[] = []
 ): number | undefined {
-  if (index >= (doc.screens?.length ?? 0)) return undefined;
-  if (action === "next") return index + 1;
-  if (action === "back" && index > 0) return index - 1;
+  const count = doc.screens?.length ?? 0;
+  if (index >= count) return undefined;
+  if (action === "next") {
+    if (goto === "paywall") return count;
+    if (typeof goto === "number" && Number.isInteger(goto) && goto >= 0 && goto < count) return goto;
+    return index + 1;
+  }
+  if (action === "back") {
+    if (history.length > 0) return history[history.length - 1];
+    if (index > 0) return index - 1;
+  }
   return undefined;
 }
