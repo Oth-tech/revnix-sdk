@@ -60,7 +60,14 @@ class RevnixStoreModule(context: ReactApplicationContext) :
   fun removeListeners(count: Int) {}
 
   @ReactMethod
-  fun purchase(productId: String, customerId: String, promise: Promise) {
+  fun purchase(productId: String, customerId: String, promise: Promise) =
+    buy(productId, customerId, false, promise)
+
+  @ReactMethod
+  fun purchaseReplacing(productId: String, customerId: String, promise: Promise) =
+    buy(productId, customerId, true, promise)
+
+  private fun buy(productId: String, customerId: String, replace: Boolean, promise: Promise) {
     withBilling { setup ->
       if (setup.responseCode != BillingResponseCode.OK) {
         promise.reject("store_error", setup.debugMessage)
@@ -68,7 +75,7 @@ class RevnixStoreModule(context: ReactApplicationContext) :
       }
       queryProduct(productId, ProductType.SUBS) { subs ->
         if (subs != null) {
-          launch(subs, customerId, promise)
+          if (replace) launchReplacing(subs, customerId, promise) else launch(subs, customerId, promise)
           return@queryProduct
         }
         queryProduct(productId, ProductType.INAPP) { inapp ->
@@ -258,7 +265,39 @@ class RevnixStoreModule(context: ReactApplicationContext) :
     }
   }
 
-  private fun launch(details: ProductDetails, customerId: String, promise: Promise) {
+  private fun launchReplacing(details: ProductDetails, customerId: String, promise: Promise) {
+    val params = QueryPurchasesParams.newBuilder().setProductType(ProductType.SUBS).build()
+    billing.queryPurchasesAsync(params) { result, purchases ->
+      val owned = purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+      val current = owned.singleOrNull()
+      when {
+        result.responseCode != BillingResponseCode.OK ->
+          promise.reject("replace_refused", "queryPurchases failed: ${result.responseCode} ${result.debugMessage}")
+        owned.size > 1 ->
+          promise.reject("replace_refused", "More than one active subscription")
+        current == null ->
+          promise.reject("replace_refused", "No active Play subscription to replace")
+        details.productId in current.products ->
+          launch(details, customerId, promise)
+        else -> launch(
+          details,
+          customerId,
+          promise,
+          BillingFlowParams.SubscriptionUpdateParams.newBuilder()
+            .setOldPurchaseToken(current.purchaseToken)
+            .setSubscriptionReplacementMode(BillingFlowParams.SubscriptionUpdateParams.ReplacementMode.WITH_TIME_PRORATION)
+            .build(),
+        )
+      }
+    }
+  }
+
+  private fun launch(
+    details: ProductDetails,
+    customerId: String,
+    promise: Promise,
+    update: BillingFlowParams.SubscriptionUpdateParams? = null,
+  ) {
     val activity = reactApplicationContext.currentActivity
     if (activity == null) {
       promise.reject("no_activity", "No foreground Activity to show Google Play billing")
@@ -274,6 +313,7 @@ class RevnixStoreModule(context: ReactApplicationContext) :
     val params = BillingFlowParams.newBuilder()
       .setProductDetailsParamsList(listOf(productParams))
       .setObfuscatedAccountId(customerId)
+      .apply { update?.let { setSubscriptionUpdateParams(it) } }
       .build()
     activity.runOnUiThread {
       val waiting = PendingPurchase(details.productId, promise)

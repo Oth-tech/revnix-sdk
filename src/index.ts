@@ -36,6 +36,7 @@ export {
 export type {
   AdRevenue,
   AliasResult,
+  CancelReason,
   CustomerEntitlements,
   DeviceFacts,
   Entitlement,
