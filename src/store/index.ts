@@ -9,6 +9,7 @@ import type { IntegrityEvidence, RevnixConfig } from "../types.js";
 
 interface NativeRevnixStore {
   purchase(productId: string, customerId: string): Promise<StoreTransaction | null>;
+  purchaseReplacing?(productId: string, customerId: string): Promise<StoreTransaction | null>;
   restore(): Promise<StoreTransaction[]>;
   finish(transactionId: string, consume: boolean): Promise<void>;
   deviceIntegrity?(customerId: string): Promise<IntegrityEvidence | null>;
@@ -26,7 +27,10 @@ const missing = (): Promise<never> =>
 
 export const RevnixStore: StoreAdapter = native
   ? {
-      purchase: (productId, { customerId }) => native.purchase(productId, customerId),
+      purchase: (productId, { customerId, replace }) =>
+        replace && native.purchaseReplacing
+          ? native.purchaseReplacing(productId, customerId)
+          : native.purchase(productId, customerId),
       restore: () => native.restore(),
       finish: (transactionId, consume) => native.finish(transactionId, consume === true),
       observe(onTransaction) {

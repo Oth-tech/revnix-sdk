@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `RevnixCustomerCenter` in `react-native-revnix/ui` shows active subscriptions, restores purchases and runs a cancel flow. It asks why the customer is leaving, can show a paywall offer for that reason, then opens the store's subscription page. Also new: `client.cancelReasons()` and `showManageSubscriptions(androidPackage?, sku?)`. Cancel reasons need the matching Revnix server; an older server sends none, and cancel then goes straight to the store page.
+- `client.purchase()` takes an optional `replace` flag. On Android it replaces the one active subscription with the new product, with time proration, instead of adding a second subscription. It refuses with code `replace_refused` when the customer has more than one. The Customer Center sets it for its offers; other purchases are unchanged. Custom store adapters receive it as `replace` in `StoreAdapter.purchase` options, and the Android native module gains `purchaseReplacing`.
+
 ## 2.3.9 (2026-12-19)
 
 No SDK changes. Forced release 4d5a3a8; the package contents are identical to 2.3.8.

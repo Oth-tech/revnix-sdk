@@ -27,6 +27,7 @@ Revnix SDK makes in-app subscriptions, paywalls and attribution for React Native
 - [Quick start](#quick-start)
 - [Purchases and entitlements without server code](#purchases-and-entitlements-without-server-code)
 - [Paywalls that update without app releases](#paywalls-that-update-without-app-releases)
+- [Customer Center](#customer-center)
 - [A/B tests with a built-in holdout](#ab-tests-with-a-built-in-holdout)
 - [Attribution and deep links](#attribution-and-deep-links)
 - [Real-time analytics for your React Native app](#real-time-analytics-for-your-react-native-app)
@@ -125,6 +126,31 @@ With the [Revnix paywall builder](https://www.revnix.io/docs/paywall-builder) yo
 - **Localized**: 43 languages for the built-in strings, plus per-locale copy of your own.
 
 Learn more in [Show paywalls](https://www.revnix.io/docs/react-native/show-paywalls) and [Placements](https://www.revnix.io/docs/placements).
+
+## Customer Center
+
+`RevnixCustomerCenter` from `react-native-revnix/ui` shows the customer's active subscriptions, a restore button and a cancel button. When they cancel, it asks why, using the cancel reasons you set in the dashboard. A reason with a placement shows that placement's paywall as an offer. Without an offer, or after they close it, the store's subscription page opens.
+
+```tsx
+import { Revnix } from "react-native-revnix";
+import { RevnixCustomerCenter } from "react-native-revnix/ui";
+
+<RevnixCustomerCenter
+  client={Revnix.client}
+  packages={toPackages}
+  androidPackage="com.example.app"
+  onClose={() => setShowCenter(false)}
+/>;
+```
+
+`packages` is the same function you use to build packages for `RevnixPaywall`. Buying on the offer needs `import "react-native-revnix/store"`, as `RevnixPaywall` does. The flow sends the events `cancel_started`, `cancel_reason_<id>`, `cancel_saved_<id>` and `cancel_left_<id>`. To open the store page yourself, call `showManageSubscriptions(androidPackage)`.
+
+Known limits:
+
+- The screen is in English only.
+- A subscriber who bought on another store or on the web is sent to this platform's store page.
+- A subscription in billing retry or on hold counts as not active, so Cancel is hidden.
+- Offers on iOS must be in the same subscription group as the current plan.
 
 ## A/B tests with a built-in holdout
 

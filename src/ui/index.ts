@@ -8,6 +8,11 @@ export {
   type RevnixPaywallTheme,
 } from "./RevnixPaywall.js";
 export {
+  RevnixCustomerCenter,
+  showManageSubscriptions,
+  type RevnixCustomerCenterProps,
+} from "./RevnixCustomerCenter.js";
+export {
   RevnixBlockPaywall,
   type RevnixBlockPaywallProps,
   type RevnixBlurComponent,

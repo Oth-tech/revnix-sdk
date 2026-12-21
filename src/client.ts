@@ -44,6 +44,7 @@ import {
 import type {
   AdRevenue,
   AliasResult,
+  CancelReason,
   ImplicitResolution,
   DeviceFacts,
   RevnixDiagnostic,
@@ -173,6 +174,51 @@ function batchResults(
     return results;
   }
   throw new RevnixError(0, `Revnix: server returned an ill-shaped batch response for ${path}`);
+}
+
+interface RemoteConfig {
+  implicitPlacements: ReadonlySet<string>;
+  cancelReasons: CancelReason[];
+}
+
+const EMPTY_REMOTE_CONFIG: RemoteConfig = {
+  implicitPlacements: new Set<string>(),
+  cancelReasons: [],
+};
+
+function cancelReasonsFrom(value: unknown): CancelReason[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const { id, label, placementKey } = entry as Record<string, unknown>;
+    if (typeof id !== "string" || !/^[a-z0-9_]{1,32}$/.test(id)) return [];
+    if (typeof label !== "string" || label.trim().length === 0) return [];
+    return [
+      typeof placementKey === "string" && placementKey.length > 0
+        ? { id, label, placementKey }
+        : { id, label },
+    ];
+  });
+}
+
+export function cancelEventName(
+  step: "started" | "reason" | "saved" | "left",
+  reasonId?: string
+): string {
+  return reasonId ? `cancel_${step}_${reasonId}` : `cancel_${step}`;
+}
+
+export function manageSubscriptionsUrl(
+  os: string,
+  androidPackage?: string,
+  sku?: string
+): string | null {
+  if (os === "ios") return "https://apps.apple.com/account/subscriptions";
+  if (os !== "android") return null;
+  const base = "https://play.google.com/store/account/subscriptions";
+  if (!androidPackage) return base;
+  const query = `?package=${encodeURIComponent(androidPackage)}`;
+  return sku ? `${base}${query}&sku=${encodeURIComponent(sku)}` : `${base}${query}`;
 }
 
 export function paywallImageUrls(value: unknown): string[] {
@@ -341,7 +387,7 @@ export class RevnixClient {
   private lastDeepLinkWrite: Promise<void> = Promise.resolve();
   private readonly implicitEnabled: boolean;
   private readonly sessionTimeoutMs: number;
-  private implicitConfigPromise: Promise<ReadonlySet<string>> | null = null;
+  private implicitConfigPromise: Promise<RemoteConfig> | null = null;
   private implicitConfigRetryAt = 0;
   private lifecycleUnsubscribe: (() => void) | null = null;
   private stopStoreObserver: (() => void) | null = null;
@@ -614,14 +660,18 @@ export class RevnixClient {
    *  registers it with Revnix, then finishes the store transaction. Resolves
    *  null when the customer cancelled or the purchase is pending approval.
    *  Needs `import "react-native-revnix/store"` before configure(). A refused
-   *  claim (PurchaseBlockedError) is never finished, so Google refunds it. */
+   *  claim (PurchaseBlockedError) is never finished, so Google refunds it.
+   *  `replace`: Google only, swap the one active subscription for this one. */
   async purchase(
     productId: string,
-    opts?: Pick<RegisterPurchaseInput, "viewId" | "paywallId" | "placementKey">
+    options?: Pick<RegisterPurchaseInput, "viewId" | "paywallId" | "placementKey"> & {
+      replace?: boolean;
+    }
   ): Promise<RegisterPurchaseResult | null> {
     const store = this.requireStore();
     const customerId = await this.customerIdPromise;
-    const tx = await store.purchase(productId, { customerId });
+    const { replace, ...opts } = options ?? {};
+    const tx = await store.purchase(productId, { customerId, replace });
     if (!tx) return null;
     if (tx.alreadyOwned && this.isConsumable(tx)) {
       await this.registerStoreTransaction(store, tx, opts);
@@ -1796,13 +1846,13 @@ export class RevnixClient {
     }
   }
 
-  private implicitConfig(): Promise<ReadonlySet<string>> {
+  private implicitConfig(): Promise<RemoteConfig> {
     if (this.implicitConfigPromise === null && Date.now() < this.implicitConfigRetryAt) {
-      return Promise.resolve(new Set<string>());
+      return Promise.resolve(EMPTY_REMOTE_CONFIG);
     }
     return (this.implicitConfigPromise ??= this.customerIdPromise
       .then((customerId) =>
-        this.request<{ implicitPlacements?: string[] }>(
+        this.request<{ implicitPlacements?: string[]; cancelReasons?: unknown }>(
           "GET",
           // The id does not change the answer — this route is
           // customer-independent — it only picks the server's rate-limit
@@ -1810,7 +1860,10 @@ export class RevnixClient {
           `/v1/config?customer=${encodeURIComponent(customerId)}`
         )
       )
-      .then((body) => new Set(body.implicitPlacements ?? []))
+      .then((body) => ({
+        implicitPlacements: new Set(body.implicitPlacements ?? []),
+        cancelReasons: cancelReasonsFrom(body.cancelReasons),
+      }))
       .catch((err) => {
         this.diag("implicitConfig", err);
         // Not memoised: an offline cold start must not disable every implicit
@@ -1819,8 +1872,12 @@ export class RevnixClient {
         // interactions costs one probe, not one each.
         this.implicitConfigPromise = null;
         this.implicitConfigRetryAt = Date.now() + IMPLICIT_CONFIG_RETRY_MS;
-        return new Set<string>();
+        return EMPTY_REMOTE_CONFIG;
       }));
+  }
+
+  async cancelReasons(): Promise<CancelReason[]> {
+    return [...(await this.implicitConfig()).cancelReasons];
   }
 
   /** REV-272: report one implicit moment and present whatever it resolves to.
@@ -1847,7 +1904,7 @@ export class RevnixClient {
   ): Promise<boolean> {
     if (this.disposed) return false;
     const configured = this.implicitEnabled
-      ? await this.implicitConfig()
+      ? (await this.implicitConfig()).implicitPlacements
       : new Set<string>();
     const resolve = configured.has(placement);
     if (!resolve && placement !== "deeplink_open") return false;

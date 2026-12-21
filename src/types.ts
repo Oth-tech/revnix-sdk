@@ -327,6 +327,12 @@ export interface Entitlement {
   sources: EntitlementSource[];
 }
 
+export interface CancelReason {
+  id: string;
+  label: string;
+  placementKey?: string;
+}
+
 export interface CustomerEntitlements {
   customerId: string;
   /** Ledger cursor this read reflects. */
