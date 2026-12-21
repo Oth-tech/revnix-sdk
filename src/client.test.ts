@@ -1511,6 +1511,136 @@ describe("REV-204 hygiene", () => {
   });
 });
 
+describe("redeemWebPurchase", () => {
+  const CODE = `rvx_web_${"a1".repeat(16)}`;
+  const make = (fetchImpl: FetchMock, storage = memoryStorage()) =>
+    new RevnixClient({
+      ...CONFIG,
+      apiKey: "rvx_pk_test_abc",
+      storage,
+      fetch: fetchImpl,
+      reportInstalls: false,
+    });
+
+  test("posts the code from the opening link with this customer's id", async () => {
+    const fetchImpl = jest.fn<typeof fetch>();
+    const client = make(fetchImpl);
+    const customerId = await client.getCustomerId();
+    fetchImpl.mockResolvedValueOnce(
+      new Response(JSON.stringify({ customerId, redeemed: true }), { status: 200 })
+    );
+    expect(await client.redeemWebPurchase(`voigu://open?x=1&revnix_web=${CODE}`)).toBe(true);
+    const call = lastCall(fetchImpl);
+    expect(call.url).toBe("https://demo.convex.site/v1/web-purchases/redeem");
+    expect(call.method).toBe("POST");
+    expect(call.body).toEqual({ customerId, code: CODE });
+    expect(await client.getCustomerId()).toBe(customerId);
+  });
+
+  test("a bare or encoded code works too", async () => {
+    for (const input of [` ${CODE} `, `https://a.test/o#revnix_web=${CODE.replace(/_/g, "%5F")}`]) {
+      const fetchImpl = jest.fn<typeof fetch>();
+      const client = make(fetchImpl);
+      const customerId = await client.getCustomerId();
+      fetchImpl.mockResolvedValueOnce(
+        new Response(JSON.stringify({ customerId, redeemed: true }), { status: 200 })
+      );
+      expect(await client.redeemWebPurchase(input)).toBe(true);
+      expect(lastCall(fetchImpl).body.code).toBe(CODE);
+    }
+  });
+
+  test("a link without a Revnix code is false and sends nothing", async () => {
+    const fetchImpl = jest.fn<typeof fetch>();
+    const client = make(fetchImpl);
+    for (const input of [
+      "voigu://open",
+      "voigu://open?revnix_web=cust-1",
+      "voigu://open?revnix_web=%E0%A4",
+      "",
+      "rvx_anon_1",
+    ]) {
+      expect(await client.redeemWebPurchase(input)).toBe(false);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test("the server's canonical id is adopted", async () => {
+    const storage = memoryStorage();
+    const fetchImpl = jest.fn<typeof fetch>();
+    const client = make(fetchImpl, storage);
+    await client.getCustomerId();
+    fetchImpl.mockResolvedValueOnce(
+      new Response(JSON.stringify({ customerId: "user-42", redeemed: true }), { status: 200 })
+    );
+    await client.redeemWebPurchase(CODE);
+    expect(await client.getCustomerId()).toBe("user-42");
+  });
+
+  test("a 409 for a code another account took becomes a RevnixError", async () => {
+    const fetchImpl = jest.fn<typeof fetch>();
+    const client = make(fetchImpl);
+    await client.getCustomerId();
+    fetchImpl.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ error: "This web purchase is already linked to another account." }),
+        { status: 409 }
+      )
+    );
+    const before = await client.getCustomerId();
+    const err = await client.redeemWebPurchase(CODE).catch((e) => e);
+    expect(err).toBeInstanceOf(RevnixError);
+    expect(err).not.toBeInstanceOf(PurchaseBlockedError);
+    expect(err.status).toBe(409);
+    expect(err.message).toContain("already linked");
+    expect(await client.getCustomerId()).toBe(before);
+  });
+
+  const ENT = (cursor: number, isActive: boolean) => ({
+    body: { customerId: "rvx_anon_x", cursor, entitlements: [{ entitlementId: "pro", isActive }] },
+    signedFor: "rvx_anon_x",
+  });
+  const waiting = (fetchImpl: FetchMock) =>
+    new RevnixClient({
+      ...CONFIG,
+      customerId: "rvx_anon_x",
+      storage: memoryStorage(),
+      fetch: fetchImpl,
+      reportInstalls: false,
+      readYourWritesDelaysMs: [1, 1],
+    });
+
+  test("waits until the entitlements read covers the redeem", async () => {
+    const fetchImpl = mockFetch(
+      { body: { customerId: "rvx_anon_x", redeemed: true, seq: 7 } },
+      ENT(4, false),
+      ENT(7, true)
+    );
+    const client = waiting(fetchImpl);
+    expect(await client.redeemWebPurchase(CODE)).toBe(true);
+    const urls = fetchImpl.mock.calls.map(([url]) => String(url));
+    expect(urls[0]).toMatch(/\/v1\/web-purchases\/redeem$/);
+    expect(urls.slice(1)).toEqual([
+      "https://demo.convex.site/v1/customers/rvx_anon_x/entitlements",
+      "https://demo.convex.site/v1/customers/rvx_anon_x/entitlements",
+    ]);
+    expect((await client.getCachedEntitlements())?.entitlements[0]).toMatchObject({ isActive: true });
+  });
+
+  test("a 404 is tried again on the delays, then thrown", async () => {
+    const notYet = { status: 404, body: { error: "No web purchase was found for this code." } };
+    const later = mockFetch(notYet, { body: { customerId: "rvx_anon_x", redeemed: true } });
+    expect(await waiting(later).redeemWebPurchase(CODE)).toBe(true);
+    expect(later).toHaveBeenCalledTimes(2);
+
+    const never = mockFetch(notYet, notYet, notYet);
+    const err = await waiting(never).redeemWebPurchase(CODE).catch((e) => e);
+    expect(err).toBeInstanceOf(RevnixError);
+    expect(err.status).toBe(404);
+    expect(never).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("checkout", () => {
   const make = (fetchImpl: FetchMock, apiKey = "rvx_pk_test_abc") =>
     new RevnixClient({

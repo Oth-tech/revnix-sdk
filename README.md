@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://www.revnix.io"><b>Website</b></a> •
-  <a href="https://www.revnix.io/docs/react-native"><b>Docs</b></a> •
+  <a href="https://www.revnix.io"><b>Website</b></a> |
+  <a href="https://www.revnix.io/docs/react-native"><b>Docs</b></a> |
   <a href="https://www.revnix.io/docs/react-native/reference"><b>API Reference</b></a>
 </p>
 
@@ -40,7 +40,7 @@ Revnix SDK makes in-app subscriptions, paywalls and attribution for React Native
 ## Why Revnix?
 
 - [Purchases in one call](https://www.revnix.io/docs/react-native/make-purchases). `purchase()` opens the App Store or Google Play sheet, validates the receipt on the server and grants the entitlement. No react-native-iap, no server code.
-- [Entitlements that work offline](https://www.revnix.io/docs/react-native/check-entitlements). Entitlement checks are cached on device, so a user who paid stays unlocked without a network. Every entitlement response and cache entry is signature-checked, so a proxy or an edited cache cannot unlock premium.
+- [Entitlements that work offline](https://www.revnix.io/docs/react-native/check-entitlements). Entitlement checks are cached on device, so a user who paid keeps access without a network. Every entitlement response and cache entry is signature-checked, so a proxy or an edited cache cannot grant premium.
 - [Remote paywalls](https://www.revnix.io/docs/paywall-builder). Design paywalls in the dashboard, pick from 250 templates and ship copy, prices and layout changes without an app release.
 - [A/B tests and holdouts](https://www.revnix.io/docs/ab-tests). Split a placement between variants, measure revenue per user with credible intervals and ship the winner from the dashboard.
 - [Attribution and deep links](https://www.revnix.io/docs/attribution). Install attribution, deferred deep links, Apple Search Ads, Google Ads and MMP forwarding, all from the same SDK.
@@ -107,6 +107,7 @@ Your API key and deployment URL are in the dashboard under Settings. See [API ke
 - `purchase(productId)` runs the whole flow: store sheet, server-side receipt validation, entitlement, transaction finish. `restore()` brings purchases back on a new device.
 - Consumables on Google Play: list their ids in `consumableProductIds` so they are consumed after Revnix records the purchase and can be bought again.
 - On the web, `checkout(productId, { successUrl, cancelUrl })` returns a Stripe Checkout URL for the customer. It works from the browser, because CORS is allowed for this route. Redirect with `window.location.assign(url)`.
+- A paywall link with an app link lets people buy on the web before they have the app, for example from an ad. Its thank-you page opens your app with `revnix_web=<code>` in the link. Pass that link to `await Revnix.client.redeemWebPurchase(url)` (for example from `Linking.getInitialURL()` and the `url` event) and the purchase becomes the app customer's.
 - Renewals, purchases on other devices and Ask to Buy approvals arrive on their own and are registered automatically.
 - Entitlements and placements are cached on device, so paid users stay unlocked offline. Entitlements are signed by the server and verified on device, both live and from the cache; an unsigned or altered response is rejected and the last verified cache is served instead.
 - Failed registrations are retried automatically on the next launch, or when you call `retryPendingPurchases()`.
