@@ -275,7 +275,9 @@ class RevnixStoreModule(context: ReactApplicationContext) :
           promise.reject("replace_refused", "queryPurchases failed: ${result.responseCode} ${result.debugMessage}")
         owned.size > 1 ->
           promise.reject("replace_refused", "More than one active subscription")
-        current == null || details.productId in current.products ->
+        current == null ->
+          promise.reject("replace_refused", "No active Play subscription to replace")
+        details.productId in current.products ->
           launch(details, customerId, promise)
         else -> launch(
           details,

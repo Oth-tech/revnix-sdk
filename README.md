@@ -150,6 +150,7 @@ Known limits:
 - The screen is in English only.
 - A subscriber who bought on another store or on the web is sent to this platform's store page.
 - A subscription in billing retry or on hold counts as not active, so Cancel is hidden.
+- On Android, an offer that replaces the plan needs exactly one active Play subscription. With none, or with more than one, nothing is bought and the customer is sent to Google Play.
 - Offers on iOS must be in the same subscription group as the current plan.
 
 ## A/B tests with a built-in holdout

@@ -23,7 +23,7 @@ export interface StoreTransaction {
 export interface StoreAdapter {
   /** Resolves null when the customer cancelled or the purchase is pending.
    *  `replace`: Google only, replace the one active subscription instead of
-   *  adding a second; rejects with code `replace_refused` when there are several. */
+   *  adding a second; rejects with code `replace_refused` when there are several or none. */
   purchase(
     productId: string,
     opts: { customerId: string; replace?: boolean }
