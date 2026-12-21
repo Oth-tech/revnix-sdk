@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.3.10 (2026-12-21)
+
 ### Added
 
 - Block paywalls can branch between intro screens. A `next` block with `goto` set to a screen number opens that screen, and `goto: "paywall"` opens the paywall. `back` returns to the screen the customer came from.
