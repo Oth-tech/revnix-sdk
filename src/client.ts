@@ -703,6 +703,52 @@ export class RevnixClient {
     return url;
   }
 
+  /** Gives a purchase made on a Revnix paywall link to this customer. Pass
+   *  the link your app was opened with (it carries `revnix_web=<code>`) or the
+   *  code itself. Resolves true when the link carried a code and the purchase
+   *  is now this customer's, false when it carried none. A code works for one
+   *  customer only; the server answers 409 for anyone else. A 404 (the
+   *  payment has not reached Revnix yet) is retried on the read-your-writes
+   *  delays before it is thrown. */
+  async redeemWebPurchase(linkOrCode: string): Promise<boolean> {
+    const found = /[?&#]revnix_web=([^&#]+)/.exec(linkOrCode ?? "");
+    let code = (linkOrCode ?? "").trim();
+    try {
+      if (found) code = decodeURIComponent(found[1] ?? "");
+    } catch {
+      return false;
+    }
+    if (!code.startsWith("rvx_web_")) return false;
+    const customerId = await this.customerIdPromise;
+    const send = () =>
+      this.request<{ customerId: string; redeemed: boolean; seq?: number }>(
+        "POST",
+        "/v1/web-purchases/redeem",
+        { customerId, code }
+      );
+    let result: Awaited<ReturnType<typeof send>> | undefined;
+    for (const delayMs of [...this.readYourWritesDelaysMs, -1]) {
+      try {
+        result = await send();
+        break;
+      } catch (err) {
+        if (delayMs < 0 || !(err instanceof RevnixError) || err.status !== 404) throw err;
+        await sleep(jittered(delayMs));
+      }
+    }
+    if (!result) return false;
+    if (result.customerId && result.customerId !== customerId) {
+      await this.setCustomerId(result.customerId);
+    }
+    await this.invalidatePlacements();
+    if (result.seq !== undefined && this.readYourWritesDelaysMs.length > 0) {
+      await this.waitForEntitlements(result.seq).catch((err) =>
+        this.diag("waitForEntitlements", err)
+      );
+    }
+    return true;
+  }
+
   /** Re-registers every purchase the store still holds for this device and
    *  resolves how many registered. Per-purchase failures go to onDiagnostic. */
   async restore(): Promise<number> {

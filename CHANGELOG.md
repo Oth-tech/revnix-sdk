@@ -4,6 +4,7 @@
 
 ### Added
 
+- `client.redeemWebPurchase(linkOrCode)` gives a purchase made on a Revnix paywall link to the current customer. When your app opens from the Open button on the link's thank-you page, pass the link it was opened with. If the payment has not reached Revnix yet, it tries again for a few seconds. It resolves `true` once the purchase is the customer's and `false` when the link carries no Revnix code. Needs the matching Revnix server.
 - `RevnixCustomerCenter` in `react-native-revnix/ui` shows active subscriptions, restores purchases and runs a cancel flow. It asks why the customer is leaving, can show a paywall offer for that reason, then opens the store's subscription page. Also new: `client.cancelReasons()` and `showManageSubscriptions(androidPackage?, sku?)`. Cancel reasons need the matching Revnix server; an older server sends none, and cancel then goes straight to the store page.
 - `client.purchase()` takes an optional `replace` flag. On Android it replaces the one active subscription with the new product, with time proration, instead of adding a second subscription. It refuses with code `replace_refused` when the customer has more than one. The Customer Center sets it for its offers; other purchases are unchanged. Custom store adapters receive it as `replace` in `StoreAdapter.purchase` options, and the Android native module gains `purchaseReplacing`.
 
@@ -169,7 +170,7 @@ Changes since 1.4.2 were not recorded here; see the commit log.
 - **`track(event, properties?, options?)`**: report one custom in-app event
   to `POST /v1/events`, recorded as `custom.<event>` in the ledger. `event`
   must match `^[a-z0-9_]{1,64}$`; an invalid name sends nothing. Not for
-  purchases — those report through `registerPurchase`. Fire-and-forget, like
+  purchases, which report through `registerPurchase`. Fire-and-forget, like
   `logAdRevenue`.
 - **`setAttribution(attribution)`**: forward an MMP's attribution callback
   (Adjust, AppsFlyer, Singular, Branch, Kochava, Tenjin, Airbridge) to
@@ -187,10 +188,10 @@ Changes since 1.4.2 were not recorded here; see the commit log.
   currency, and optional network/mediation/adUnit/placement/format) to
   `POST /v1/ad-revenue`. Fire-and-forget, like the other beacons; a
   non-positive or non-finite `revenue` sends nothing.
-- **`getAttribution()` / `onAttribution`**: the install-attribution verdict —
+- **`getAttribution()` / `onAttribution`**: the install-attribution verdict:
   `installMatch`, `attributedAt`, the campaign facts frozen at judgment time,
   `linkToken`, and `reattributedAt` when a later signal re-attributed the
-  customer — from `GET /v1/customers/{id}/attribution`. `onAttribution` fires
+  customer, from `GET /v1/customers/{id}/attribution`. `onAttribution` fires
   after the cold-start install report and again whenever the verdict changes
   (a late Play referrer, an ASA token resolving, a re-attribution),
   de-duplicated via storage. The SDK never fetches it on its own unless
@@ -212,7 +213,7 @@ Changes since 1.4.2 were not recorded here; see the commit log.
 - **`handleAttributionToken(token)`**: the Apple Search Ads half of install
   attribution. `AAAttribution.attributionToken()` has no JavaScript binding,
   so a host mints the token in a native module and hands the raw string here;
-  it rides along with the install and resolves to Apple's verdict —
+  it rides along with the install and resolves to Apple's verdict:
   `"resolved"`, `"organic"`, or `"pending"` for a token Apple has not
   registered yet, which is worth retrying with a fresh token on the next cold
   start. Never throws.
@@ -225,7 +226,7 @@ Changes since 1.4.2 were not recorded here; see the commit log.
   delivered deferred deep link, as `{ url, receivedAt }` or null, persisted on
   the device so it can be read again after login or onboarding. Never throws.
 - **`onDeferredDeepLink(url, match)`**: the link a customer clicked before
-  they had the app, delivered at most once per install — exact on Android
+  they had the app, delivered at most once per install. Exact on Android
   (from the Play Install Referrer), probabilistic on iOS (same-network click
   within the last hour). `POST /v1/installs` returns it only when the link's
   scheme matches the app's configured URL scheme; `handleInstallReferrer`
@@ -261,7 +262,7 @@ Changes since 1.4.2 were not recorded here; see the commit log.
   `placement: "revnix_preview"` (`PREVIEW_PLACEMENT_KEY`); `RevnixPaywall`
   (classic or designed) disables the purchase tap for it, and no view/close/
   interaction is sent to analytics for that display. A host rendering
-  `RevnixBlockPaywall` directly is not covered — it takes no `placementKey`.
+  `RevnixBlockPaywall` directly is not covered, because it takes no `placementKey`.
 
 ### Changed
 
@@ -276,8 +277,8 @@ Changes since 1.4.2 were not recorded here; see the commit log.
 ### Added
 
 - **Device attribute contract.** Every `resolvePlacement()` now carries the
-  device facts — platform, OS version, app version, locale, currency,
-  storefront country, model, install date, SDK version, sandbox, first open —
+  device facts (platform, OS version, app version, locale, currency,
+  storefront country, model, install date, SDK version, sandbox, first open)
   in an `X-Revnix-Device` header. The server evaluates targeting rules and
   audiences against them on that request and stores them on the customer as
   reserved `device.*` attributes. In a browser the SDK detects platform, OS
