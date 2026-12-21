@@ -603,7 +603,7 @@ interface RenderContext {
   onTerms?: () => void;
   onPrivacy?: () => void;
   onClose?: () => void;
-  navigate: (action: BlockAction | undefined) => (() => void) | undefined;
+  navigate: (block: { action?: BlockAction; goto?: unknown }) => (() => void) | undefined;
   footer?: { termsUrl?: string; privacyUrl?: string };
   heroImageUrl?: string;
   gradient?: RevnixGradientComponent;
@@ -799,10 +799,10 @@ function Dots({
 }
 
 function actionPress(
-  block: { action?: BlockAction },
+  block: { action?: BlockAction; goto?: unknown },
   ctx: RenderContext
 ): (() => void) | undefined {
-  return block.action === "close" ? ctx.onClose : ctx.navigate(block.action);
+  return block.action === "close" ? ctx.onClose : ctx.navigate(block);
 }
 
 const ACTION_LABEL: Record<BlockAction, string> = {
@@ -1067,7 +1067,7 @@ function Block({
           (s.top !== undefined && s.bottom !== undefined) ||
           s.flex !== undefined);
       const action = block.type === "image" ? block.action : undefined;
-      const imagePress = actionPress({ action }, ctx);
+      const imagePress = actionPress(block.type === "image" ? block : {}, ctx);
       const ImageBox = imagePress ? Pressable : View;
       return (
         <ImageBox
@@ -1437,10 +1437,12 @@ export function RevnixBlockPaywall(props: RevnixBlockPaywallProps) {
   >(undefined);
   const [shownAt] = React.useState(Date.now);
   const [screenIndex, setScreenIndex] = React.useState(0);
+  const [screenHistory, setScreenHistory] = React.useState<number[]>([]);
   const [screenDoc, setScreenDoc] = React.useState(props.doc);
   if (screenDoc !== props.doc) {
     setScreenDoc(props.doc);
     setScreenIndex(0);
+    setScreenHistory([]);
   }
   const screen = onboardingScreen(doc, screenIndex);
   // Contract §1: host → own tap → design highlight → first package, each
@@ -1486,9 +1488,15 @@ export function RevnixBlockPaywall(props: RevnixBlockPaywallProps) {
     onTerms: props.onTerms,
     onPrivacy: props.onPrivacy,
     onClose: props.onClose,
-    navigate: (action) => {
-      const to = stepScreen(doc, screenIndex, action);
-      return to === undefined ? undefined : () => setScreenIndex(to);
+    navigate: ({ action, goto }) => {
+      const to = stepScreen(doc, screenIndex, action, goto, screenHistory);
+      if (to === undefined) return undefined;
+      return () => {
+        setScreenHistory(
+          action === "next" ? [...screenHistory, screenIndex] : screenHistory.slice(0, -1)
+        );
+        setScreenIndex(to);
+      };
     },
     footer: props.footer,
     heroImageUrl: props.heroImageUrl,

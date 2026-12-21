@@ -661,6 +661,33 @@ describe("onboarding screens", () => {
     expect(stepScreen(flow, 0, undefined)).toBeUndefined();
   });
 
+  test("goto branches next and back returns along the visited path", () => {
+    const three: PaywallBlockDoc = { ...flow, screens: [[], [], []] };
+    expect(stepScreen(three, 0, "next", 1)).toBe(1);
+    expect(stepScreen(three, 0, "next", 2)).toBe(2);
+    expect(stepScreen(three, 1, "next", 0)).toBe(0);
+    expect(stepScreen(three, 0, "next", "paywall")).toBe(3);
+    expect(stepScreen(three, 0, "next")).toBe(1);
+    expect(stepScreen(three, 2, "next", 0)).toBe(0);
+  });
+
+  test("an invalid goto falls back to the next screen", () => {
+    const three: PaywallBlockDoc = { ...flow, screens: [[], [], []] };
+    for (const bad of [-1, 3, 0.5, "1", "intro", null, {}, true, undefined]) {
+      expect(stepScreen(three, 0, "next", bad)).toBe(1);
+    }
+  });
+
+  test("back returns the last history entry, else the previous screen", () => {
+    const three: PaywallBlockDoc = { ...flow, screens: [[], [], []] };
+    expect(stepScreen(three, 1, "back", undefined, [2])).toBe(2);
+    expect(stepScreen(three, 2, "back", undefined, [0, 1])).toBe(1);
+    expect(stepScreen(three, 1, "back", undefined, [])).toBe(0);
+    expect(stepScreen(three, 0, "back", undefined, [])).toBeUndefined();
+    expect(stepScreen(three, 3, "back", undefined, [1])).toBeUndefined();
+    expect(stepScreen(three, 3, "next", 0)).toBeUndefined();
+  });
+
   test("dots only on intro screens, the paywall counted as the last", () => {
     expect(onboardingScreen(flow, 0).dots).toEqual({ count: 3, active: 0 });
     expect(onboardingScreen(flow, 1).dots).toEqual({ count: 3, active: 1 });
